@@ -1,0 +1,45 @@
+name: repro
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: npm install
+      - run: npx tauri build --bundles nsis
+      - run: npx tauri build --bundles nsis --config same-name.json
+      - run: npx tauri build --bundles nsis --config renamed.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installers
+          path: src-tauri/target/release/bundle/nsis/*-setup.exe
+          if-no-files-found: error
+  test:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - case: same productName
+            update: AppA_1.0.1_x64-setup.exe
+            expected: 1
+          - case: renamed productName
+            update: AppB_1.0.1_x64-setup.exe
+            expected: 2
+    name: ${{ matrix.case }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: installers
+          path: installers
+      - shell: pwsh
+        run: ./test.ps1 -First installers/AppA_1.0.0_x64-setup.exe -Update installers/${{ matrix.update }} -Expected ${{ matrix.expected }}
